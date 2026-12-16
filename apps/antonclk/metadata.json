@@ -2,7 +2,7 @@
   "id": "antonclk",
   "name": "Daily Anton Clock",
   "shortName": "Daily Clock",
-  "version": "0.36",
+  "version": "0.37",
   "author": "Daily Practice 22 SRL",
   "description": "Daily clock for Bangle.js 2 with heart-rate, sensor, worn-status and SleepLog integration.",
   "icon": "app.png",
