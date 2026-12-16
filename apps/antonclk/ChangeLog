@@ -31,3 +31,4 @@
 0.35.2: Internal maintenance release
 0.35.3: Improved sleep state handling
 0.36: Added SleepLog integration and Daily catalog metadata
+0.37: Release sensor listeners and timers on clock removal and support fast reload
