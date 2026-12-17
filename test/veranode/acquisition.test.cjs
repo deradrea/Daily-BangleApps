@@ -17,9 +17,10 @@ test('App collects only during an authorized session; BLE loss keeps records unt
  node.installPolicy(policy(),true);
  assert.equal(node.setAppSession(120),true);
  f.bus.emit("connect");f.bus.emit("disconnect");
- f.clock.advance(60000);assert.equal(node.samples.pending(),3);
+ f.clock.advance(60000);assert.equal(node.samples.pending(),2);
  const epoch=node.samples.checkpoint.epoch;
  const rows=node.samples.readBatch(0,4);
+ assert.deepEqual(rows.map(row=>row.at),[190000,220000]);
  assert.equal(rows[0].data.collectionMode,"app");
  node.samples.ack(epoch,rows[rows.length-1].seq);
  assert.equal(node.samples.pending(),0);
@@ -28,7 +29,7 @@ test('App collects only during an authorized session; BLE loss keeps records unt
  node.setAppSession(0);f.clock.advance(60000);
  assert.equal(node.samples.pending(),1);assert.equal(node.health().hrmRequested,false);
  node.setCollectionMode("active");f.clock.advance(30000);
- assert.equal(node.samples.readBatch(4,4)[0].data.collectionMode,"active");
+ assert.equal(node.samples.readBatch(3,4)[0].data.collectionMode,"active");
  node.setCollectionMode("off");const next=node.samples.next;
  f.clock.advance(60000);assert.equal(node.samples.next,next);
  node.dispose();

@@ -110,15 +110,15 @@ test('three collection modes preserve old preferences and the App session surviv
  node.installPolicy(policy(),true);node.setAppSession(120);
  f.bus.emit('disconnect');f.clock.advance(30000);
  f.bus.emit('connect');f.clock.advance(30000);
- assert.equal(node.samples.pending(),3);
+ assert.equal(node.samples.pending(),2);
  node.dispose();node=runtime.create(f.env);node.start();
  assert.equal(node.state.collectionMode,'app');
- assert.equal(node.samples.pending(),3);
+ assert.equal(node.samples.pending(),2);
  assert.equal(node.setCollectionMode('active'),'active');
- assert.equal(node.samples.pending(),4);
+ assert.equal(node.samples.pending(),3);
  node.setCollection(false);
  assert.equal(node.state.collectionMode,'off');
- assert.equal(node.samples.pending(),4);
+ assert.equal(node.samples.pending(),3);
  node.dispose();
 });
 

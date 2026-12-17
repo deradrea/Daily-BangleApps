@@ -1,0 +1,34 @@
+{
+  "schema": "vera-bangle-zero-descriptor/1",
+  "revision": "veranode-zero-1-10a3006b75ede520",
+  "sha256": "10a3006b75ede520d65f2175c1c2a693f1d3f9499f84b7fdbbf599a7d53a2127",
+  "size": 309466,
+  "board": "BANGLEJS2",
+  "firmware": [
+    "2v29"
+  ],
+  "mode": "zero-initialization",
+  "protocol": 1,
+  "authorization": {
+    "enforcement": "consumer",
+    "deviceVerified": false,
+    "physicalConsent": false,
+    "confirmationSource": "app",
+    "encryptedBle": true
+  },
+  "sourceRepository": "https://github.com/deradrea/Daily-BangleApps",
+  "sourceCommit": "04008c88e5be4735039aa4468c805e50b87a6f23",
+  "sourceManifestSha256": "a7d3e94caeb9efea58bff80da2f9786db84ffc83e7e73b6180e92234473885e8",
+  "targetFingerprint": "08b4d564859f2bd60031ee5b4cf18d5ee6b5bc3e6056a17c8ecc0373aff04901",
+  "targetProfile": "veranode-only",
+  "executionEnabled": true,
+  "executionPolicy": {
+    "scope": "server-authorized-initialization",
+    "allowedRoles": [
+      "super_admin",
+      "platform_admin"
+    ],
+    "requiresDeviceBinding": true
+  },
+  "hardwareValidated": false
+}

@@ -73,7 +73,7 @@ exports.create = function(env) {
     } catch (_) { sensorHealth.startError = "Ripresa sensore battito non riuscita"; }
   }
   var appUntil = 0, probeUntil = 0, probePurpose, appScope, displayGraceTimer;
-  var listeners = [], timer, pendingPressure = false, pressureGeneration = 0, pressureTimer;
+  var listeners = [], timer, pressureLead, pendingPressure = false, pressureGeneration = 0, pressureTimer;
   var engine, disposed = false, lastNotify = 0, notifyTimer;
   function clearPressureTimer() {
     // Espruino reuses timer slots. Release the handle when its timer ends so
@@ -145,7 +145,8 @@ exports.create = function(env) {
   }
   function collecting() {
     return !disposed && state.running && state.collectionEnabled && !state.maintenancePaused &&
-      (state.collectionMode !== "app" || Math.max(appUntil, probeUntil) > clock.now());
+      (state.collectionMode !== "app" || probeUntil > clock.now() ||
+        (appUntil > 0 && appUntil >= clock.now()));
   }
   function notify() {
     if (!state.connected || !collecting()) return;
@@ -191,22 +192,36 @@ exports.create = function(env) {
       if (generation === pressureGeneration) { clearPressureTimer(); pendingPressure = false; sensorHealth.temperatureFailures++; }
     });
   }
+  // Read before the deadline. The barometer is asynchronous and the first
+  // request can time out. A live update never appends a journal entry.
+  function primePressure(delay) {
+    if (pressureLead !== undefined) clock.clearTimeout(pressureLead);
+    pressureLead = clock.setTimeout(function() {
+      pressureLead = undefined;
+      if (collecting() && state.collectionMode === "app" && appUntil > clock.now()) pressure();
+    }, (delay || intervalMs) - 5000);
+  }
   function tick() {
     if (!collecting()) { if (state.collectionMode === "app" && timer !== undefined) quietSensors(); return; }
     observeTime();
     sensorHealth.tickCount++;
     recoverQuietHeart();
-    pressure();
+    var appWindow = state.collectionMode === "app" && !probePurpose && appUntil > 0;
+    if (!appWindow) pressure();
     var acc;
     try { acc = env.accel(); } catch (e) { acc = null; }
     if (acc && [acc.x, acc.y, acc.z].every(function(v) { return typeof v === "number" && isFinite(v); })) {
       ingest("accelerometro", {x: acc.x, y: acc.y, z: acc.z}, 100);
     }
     state.policyStale = !!state.policy && clock.now() > state.policy.expiresAt;
-    if (state.collectionMode === "app" && appUntil <= clock.now()) { changed(); return; }
-    state.lastRecordAt = clock.now(); state.nextRecordAt = state.lastRecordAt + intervalMs;
+    var now = clock.now();
+    if (state.collectionMode === "app" && (!appWindow || appUntil < now)) {
+      if (appWindow) quietSensors();
+      changed(); return;
+    }
+    state.lastRecordAt = now; state.nextRecordAt = now + intervalMs;
     if (engine) engine.evaluate(state.values, clock.now());
-    var values = {}, now = clock.now();
+    var values = {};
     Object.keys(state.values).forEach(function(field) {
       var sample = state.values[field];
       if (now >= sample.at && now - sample.at <= 45000) values[field] = sample;
@@ -221,6 +236,10 @@ exports.create = function(env) {
         else if (["Memoria campioni piena", "Spazio insufficiente", "Errore memoria campioni"].includes(state.storageError)) state.storageError = null;
       }
     } catch (e) { state.storageError = "Errore memoria campioni"; state.paused = true; }
+    if (appWindow) {
+      if (appUntil <= now) { appUntil = 0; appScope = undefined; quietSensors(); }
+      else primePressure();
+    }
     changed(); notify();
   }
   function installPolicy(profile, trusted) {
@@ -346,13 +365,38 @@ exports.create = function(env) {
       startError: sensorHealth.startError};
   }
 
-  function scheduleCollection() {
-    if (timer === undefined) timer = clock.setInterval(tick, intervalMs);
-    tick();
+  function scheduleCollection(firstAt, preparedBeat) {
+    // Align only a fresh, authorized App session. Never replay a missed tick.
+    var delay = intervalMs;
+    if (intervalMs === 30000 && typeof firstAt === "number" && isFinite(firstAt)) {
+      var wait = firstAt - clock.now();
+      if (wait >= 2000 && wait < intervalMs) delay = wait;
+    }
+    if (timer === undefined) {
+      if (delay === intervalMs) timer = clock.setInterval(tick, intervalMs);
+      else timer = clock.setInterval(function() {
+        clock.clearInterval(timer);
+        timer = clock.setInterval(tick, intervalMs);
+        tick();
+      }, delay);
+    }
+    if (state.collectionMode === "app" && appUntil > clock.now()) {
+      // A new App session owns its own cadence, even after a display probe.
+      // Keep optical power on, but never borrow readings from a prior session.
+      state.values = {};
+      if (preparedBeat) state.values.battito = preparedBeat;
+      pressureGeneration++; pendingPressure = false;
+      clearPressureTimer();
+      state.nextRecordAt = clock.now() + delay;
+      pressure();
+      if (delay > 5000) primePressure(delay);
+    } else tick();
   }
 
   function quietSensors() {
     clearDisplayGrace();
+    if (pressureLead !== undefined) clock.clearTimeout(pressureLead);
+    pressureLead = undefined;
     if (timer !== undefined) clock.clearInterval(timer);
     timer = undefined;
     state.nextRecordAt = null;
@@ -438,7 +482,10 @@ exports.create = function(env) {
     }
     if (state.collectionMode !== "app" || !state.running || state.maintenancePaused ||
         appUntil > clock.now() || probeUntil > clock.now()) return false;
-    requestHeart();
+    // A just-expired App lease may still own the next scheduled tick.
+    // Reclaim it as a display probe without a journal write or stale scope.
+    appUntil = 0; appScope = undefined;
+    if (timer === undefined) requestHeart();
     probeUntil = clock.now() + 65000;
     probePurpose = purpose === "display" ? "display" : "installer";
     if (probePurpose === "display") {
@@ -468,24 +515,44 @@ exports.create = function(env) {
     }, 15000);
     return true;
   }
-  function setAppSession(seconds, scope) {
+  // Only a bonded relay may ask for this bounded, RAM-only head start.
+  function prepareHeart() {
+    if (intervalMs !== 30000 || !probeSensors("installer")) return null;
+    var now = clock.now();
+    probeUntil = now + intervalMs;
+    return now;
+  }
+  function setAppSession(seconds, scope, firstAt, preparedAt) {
     if (state.collectionMode !== "app") return false;
-    probeUntil = 0; probePurpose = undefined;
-    if (seconds === 0) { appUntil = 0; appScope = undefined; quietSensors(); changed(); return false; }
+    if (seconds === 0) {
+      probeUntil = 0; probePurpose = undefined;
+      appUntil = 0; appScope = undefined; quietSensors(); changed(); return false;
+    }
     scope = scope || (state.policy && state.policy.scope);
     if (!state.running || state.maintenancePaused || !scope ||
         typeof seconds !== "number" || seconds < 1 || seconds > 86400 || Math.floor(seconds) !== seconds)
       throw new Error("Sessione App non disponibile");
-    var resume = timer === undefined;
-    if (resume) requestHeart("Sensore battito non riavviato");
+    var resume = timer === undefined || appUntil <= clock.now() || appScope !== scope;
+    if (timer === undefined) requestHeart("Sensore battito non riavviato");
+    else if (resume) { clock.clearInterval(timer); timer = undefined; }
+    var beat = state.values.battito, now = clock.now();
+    // Reject display readings, stale probes and samples outside this window.
+    var ready = probePurpose === "installer" && probeUntil > now &&
+      typeof preparedAt === "number" && typeof firstAt === "number" &&
+      firstAt >= now + 2000 && firstAt <= now + intervalMs &&
+      beat && beat.at > preparedAt && beat.at <= now && beat.at >= firstAt - intervalMs;
+    clearDisplayGrace();
+    probeUntil = 0; probePurpose = undefined;
     appScope = scope;
     appUntil = clock.now() + seconds * 1000;
-    if (resume) { sensorHealth.hrmRequested = true; scheduleCollection(); changed(); }
+    if (resume) { sensorHealth.hrmRequested = true; scheduleCollection(firstAt, ready ? beat : undefined); changed(); }
     return true;
   }
   function dispose() {
     clearDisplayGrace();
     disposed = true; state.running = false; sensorHealth.hrmRequested = false;
+    if (pressureLead !== undefined) clock.clearTimeout(pressureLead);
+    pressureLead = undefined;
     if (timer !== undefined) clock.clearInterval(timer);
     timer = undefined;
     if (notifyTimer !== undefined) clock.clearTimeout(notifyTimer);
@@ -494,7 +561,7 @@ exports.create = function(env) {
     env.off("HRM", onHeart); env.off("connect", connected); env.off("disconnect", disconnected);
     env.hrm(false); listeners = [];
   }
-  return {state: state, probeSensors: probeSensors, startDisplayRead: function() { return probeSensors("display"); }, endDisplayRead: endDisplayRead, health: health, start: start, dispose: dispose, pauseRecording: pauseRecording, setCollection: setCollection, setCollectionMode: setCollectionMode, setAppSession: setAppSession, appSessionActive: function() { return state.collectionMode === 'app' && appUntil > clock.now(); }, installPolicy: installPolicy, respond: respond,
+  return {state: state, prepareHeart: prepareHeart, probeSensors: probeSensors, startDisplayRead: function() { return probeSensors("display"); }, endDisplayRead: endDisplayRead, health: health, start: start, dispose: dispose, pauseRecording: pauseRecording, setCollection: setCollection, setCollectionMode: setCollectionMode, setAppSession: setAppSession, appSessionActive: function() { return state.collectionMode === 'app' && appUntil > clock.now(); }, installPolicy: installPolicy, respond: respond,
     administration: env.administration || null, bindAppOwner: bindAppOwner,
     displaySettings: new core.DisplayPreferences(storage),
     samples: samples, events: events, timeHistory: timeHistory, tick: tick,
