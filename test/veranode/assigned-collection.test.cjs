@@ -111,3 +111,62 @@ test('repeated sessions reuse the verified binding without flash writes or a que
   f.server.reset();assert.equal(f.authorize({relayKey:'22222222-2222-4222-8222-222222222222'}).result.authorized,true);
   assert.equal(writes,0);assert.equal(f.prompts(),0);f.close();
 });
+
+test('bonded preparation captures real HR during clock check, ten unique samples across BLE loss',async()=>{
+  const f=fixture(), start=f.p.clock.now();
+  f.node.start();
+  f.p.clock.advance(5000);
+  assert.equal(f.authorize({prepareHeart:true}).result.authorized,true);
+  assert.deepEqual(f.p.power,[true]);
+  f.p.bus.emit('HRM',{bpm:77,confidence:75});
+  f.p.clock.advance(12000);
+  assert.equal(f.node.samples.pending(),0);
+  assert.equal(f.command({id:'run',op:'collection_session',firstAt:start+30000,seconds:285}).result.active,true);
+  await Promise.resolve();
+  f.p.clock.advance(11000);
+  for(let i=1;i<10;i++){
+    if(i===2){f.server.reset();f.p.bus.emit('disconnect');}
+    if(i===4){
+      f.p.bus.emit('connect');
+      assert.equal(f.command({id:'resume',op:'collection_resume',mac:f.context.mac,relayKey}).result.authorized,true);
+    }
+    f.p.bus.emit('HRM',{bpm:77+i,confidence:80});
+    f.p.clock.advance(start+30000*(i+1)-5000-f.p.clock.now());
+    await Promise.resolve();
+    f.p.clock.advance(5000);
+    await Promise.resolve();
+  }
+  const rows=f.node.samples.readBatch(0,20);
+  assert.equal(rows.length,10);
+  assert.equal(new Set(rows.map(r=>r.seq)).size,10);
+  rows.forEach((r,i)=>{
+    assert.equal(r.at,start+(i+1)*30000);
+    assert.equal(r.data.values.battito.value,77+i);
+    assert.equal(r.data.values.temperatura.value,23.4);
+  });
+  assert.equal(rows[0].data.values.battito.at,start+6000);
+  assert.deepEqual(f.p.power,[true]);
+  f.close();
+});
+test('preparation excludes low quality, display data and abandoned relay readings',()=>{
+  for(const mode of ['poor','abandoned','display']){
+    const f=fixture(),start=f.p.clock.now(); f.node.start();
+    if(mode==='display'){f.node.startDisplayRead();f.p.bus.emit('HRM',{bpm:80,confidence:80});}
+    f.authorize({prepareHeart:true});
+    f.p.bus.emit('HRM',{bpm:75,confidence:mode==='abandoned'?80:49});
+    if(mode==='abandoned'){f.server.reset();f.authorize();}
+    f.command({id:'run',op:'collection_session',seconds:120,firstAt:start+30000});
+    f.p.clock.advance(30000);
+    assert.equal(f.node.samples.readBatch(0,1)[0].data.values.battito,undefined);
+    f.close();
+  }
+});
+test('unbonded and ordinary authorization leave HR off, abandoned preparation expires without writes',()=>{
+  const f=fixture();f.node.start();f.bonded(false);
+  assert.equal(f.authorize({prepareHeart:true}).ok,false);
+  f.bonded(true);f.authorize();assert.deepEqual(f.p.power,[]);
+  f.server.reset();f.authorize({prepareHeart:true});f.server.reset();
+  f.p.clock.advance(31000);
+  assert.deepEqual(f.p.power,[true,false]);
+  assert.equal(f.node.samples.pending(),0);f.close();
+});

@@ -143,6 +143,10 @@ exports.create = function(env) {
         catch (e) { answer(req.id, null, e.message || "Legame App da verificare"); return; }
         owner = {user: req.user, scope: req.scope, relay: true};
         relayGrant = {key: req.relayKey, user: req.user, scope: req.scope};
+        if (req.prepareHeart === true && env.node.prepareHeart) {
+          try { owner.preparedAt = env.node.prepareHeart(); }
+          catch (_) { /* Session startup retries sensor power normally. */ }
+        }
         clearDisplay(); env.node.state.peerName = req.peerName || null;
         if (env.node.changed) env.node.changed();
         answer(req.id, {authorized: true, authorization: "assigned-bond-v1"}); return;
@@ -206,7 +210,9 @@ exports.create = function(env) {
       } else if (req.op === "collection_session") {
         if (req.seconds !== 0 && state.policy && (state.policy.user !== owner.user || state.policy.scope !== owner.scope))
           throw new Error("Configurazione orologio non associata alla sessione");
-        var active = node.setAppSession(req.seconds, owner.scope);
+        var preparedAt = owner.preparedAt;
+        owner.preparedAt = undefined;
+        var active = node.setAppSession(req.seconds, owner.scope, req.firstAt, preparedAt);
         if (req.seconds === 0) relayGrant = null;
         answer(req.id, {active: active});
       } else if (req.op === "collection_set") {

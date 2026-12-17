@@ -194,12 +194,12 @@ exports.create = function(env) {
   }
   // Read before the deadline. The barometer is asynchronous and the first
   // request can time out. A live update never appends a journal entry.
-  function primePressure() {
+  function primePressure(delay) {
     if (pressureLead !== undefined) clock.clearTimeout(pressureLead);
     pressureLead = clock.setTimeout(function() {
       pressureLead = undefined;
       if (collecting() && state.collectionMode === "app" && appUntil > clock.now()) pressure();
-    }, intervalMs - 5000);
+    }, (delay || intervalMs) - 5000);
   }
   function tick() {
     if (!collecting()) { if (state.collectionMode === "app" && timer !== undefined) quietSensors(); return; }
@@ -365,17 +365,31 @@ exports.create = function(env) {
       startError: sensorHealth.startError};
   }
 
-  function scheduleCollection() {
-    if (timer === undefined) timer = clock.setInterval(tick, intervalMs);
+  function scheduleCollection(firstAt, preparedBeat) {
+    // Align only a fresh, authorized App session. Never replay a missed tick.
+    var delay = intervalMs;
+    if (intervalMs === 30000 && typeof firstAt === "number" && isFinite(firstAt)) {
+      var wait = firstAt - clock.now();
+      if (wait >= 2000 && wait < intervalMs) delay = wait;
+    }
+    if (timer === undefined) {
+      if (delay === intervalMs) timer = clock.setInterval(tick, intervalMs);
+      else timer = clock.setInterval(function() {
+        clock.clearInterval(timer);
+        timer = clock.setInterval(tick, intervalMs);
+        tick();
+      }, delay);
+    }
     if (state.collectionMode === "app" && appUntil > clock.now()) {
       // A new App session owns its own cadence, even after a display probe.
       // Keep optical power on, but never borrow readings from a prior session.
       state.values = {};
+      if (preparedBeat) state.values.battito = preparedBeat;
       pressureGeneration++; pendingPressure = false;
       clearPressureTimer();
-      state.nextRecordAt = clock.now() + intervalMs;
+      state.nextRecordAt = clock.now() + delay;
       pressure();
-      primePressure();
+      if (delay > 5000) primePressure(delay);
     } else tick();
   }
 
@@ -501,7 +515,14 @@ exports.create = function(env) {
     }, 15000);
     return true;
   }
-  function setAppSession(seconds, scope) {
+  // Only a bonded relay may ask for this bounded, RAM-only head start.
+  function prepareHeart() {
+    if (intervalMs !== 30000 || !probeSensors("installer")) return null;
+    var now = clock.now();
+    probeUntil = now + intervalMs;
+    return now;
+  }
+  function setAppSession(seconds, scope, firstAt, preparedAt) {
     if (state.collectionMode !== "app") return false;
     if (seconds === 0) {
       probeUntil = 0; probePurpose = undefined;
@@ -514,11 +535,17 @@ exports.create = function(env) {
     var resume = timer === undefined || appUntil <= clock.now() || appScope !== scope;
     if (timer === undefined) requestHeart("Sensore battito non riavviato");
     else if (resume) { clock.clearInterval(timer); timer = undefined; }
+    var beat = state.values.battito, now = clock.now();
+    // Reject display readings, stale probes and samples outside this window.
+    var ready = probePurpose === "installer" && probeUntil > now &&
+      typeof preparedAt === "number" && typeof firstAt === "number" &&
+      firstAt >= now + 2000 && firstAt <= now + intervalMs &&
+      beat && beat.at > preparedAt && beat.at <= now && beat.at >= firstAt - intervalMs;
     clearDisplayGrace();
     probeUntil = 0; probePurpose = undefined;
     appScope = scope;
     appUntil = clock.now() + seconds * 1000;
-    if (resume) { sensorHealth.hrmRequested = true; scheduleCollection(); changed(); }
+    if (resume) { sensorHealth.hrmRequested = true; scheduleCollection(firstAt, ready ? beat : undefined); changed(); }
     return true;
   }
   function dispose() {
@@ -534,7 +561,7 @@ exports.create = function(env) {
     env.off("HRM", onHeart); env.off("connect", connected); env.off("disconnect", disconnected);
     env.hrm(false); listeners = [];
   }
-  return {state: state, probeSensors: probeSensors, startDisplayRead: function() { return probeSensors("display"); }, endDisplayRead: endDisplayRead, health: health, start: start, dispose: dispose, pauseRecording: pauseRecording, setCollection: setCollection, setCollectionMode: setCollectionMode, setAppSession: setAppSession, appSessionActive: function() { return state.collectionMode === 'app' && appUntil > clock.now(); }, installPolicy: installPolicy, respond: respond,
+  return {state: state, prepareHeart: prepareHeart, probeSensors: probeSensors, startDisplayRead: function() { return probeSensors("display"); }, endDisplayRead: endDisplayRead, health: health, start: start, dispose: dispose, pauseRecording: pauseRecording, setCollection: setCollection, setCollectionMode: setCollectionMode, setAppSession: setAppSession, appSessionActive: function() { return state.collectionMode === 'app' && appUntil > clock.now(); }, installPolicy: installPolicy, respond: respond,
     administration: env.administration || null, bindAppOwner: bindAppOwner,
     displaySettings: new core.DisplayPreferences(storage),
     samples: samples, events: events, timeHistory: timeHistory, tick: tick,

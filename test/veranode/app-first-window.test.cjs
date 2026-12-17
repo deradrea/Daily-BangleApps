@@ -101,3 +101,28 @@ test('A wake after a partial last interval refreshes the display without a journ
   assert.equal(f.n.appSessionActive(),false);
   f.n.dispose();assert.equal(f.clock.timers.size,0);
 });
+
+test('phone start anchors ten actual samples despite a 20 s handshake',async()=>{
+  const f=setup(),start=f.clock.now();
+  f.clock.advance(20000);
+  f.n.setAppSession(280,'pilot',start+30000);
+  for(let i=1;i<=10;i++){
+    beat(f,70+i);await Promise.resolve();
+    f.clock.advance(i===1?9999:29999);await Promise.resolve();
+    assert.equal(f.rows().length,i-1);f.clock.advance(1);
+    const row=f.rows()[i-1];
+    assert.equal(row.at,start+i*30000);
+    assert.equal(row.data.values.battito.value,70+i);
+    assert.equal(row.data.values.temperatura.value,23.4);
+  }
+  f.n.dispose();assert.equal(f.clock.timers.size,0);
+});
+test('missed first deadline does not backdate data or leave a timer after stop',()=>{
+  const f=setup(),start=f.clock.now();
+  f.n.setAppSession(300,'pilot',start-1);
+  assert.equal(f.n.state.nextRecordAt,start+30000);
+  f.n.setAppSession(0);
+  f.n.setAppSession(280,'pilot',start+8000);
+  f.n.setAppSession(0);f.clock.advance(60000);
+  assert.equal(f.rows().length,0);f.n.dispose();assert.equal(f.clock.timers.size,0);
+});
