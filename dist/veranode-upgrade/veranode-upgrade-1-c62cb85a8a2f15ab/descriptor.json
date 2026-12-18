@@ -1,0 +1,10 @@
+{
+  "schema": "vera-bangle-upgrade-descriptor/1",
+  "revision": "veranode-upgrade-1-c62cb85a8a2f15ab",
+  "sha256": "c62cb85a8a2f15abbf98d6437d6fe3be415f15e4e9e9cb763f74e490ca4b668a",
+  "size": 242304,
+  "targetRevision": "veranode-0.2.0-dev-aa7c22c7bb60e91e",
+  "targetPackageSha256": "13aa322d80562e56368dcd02128d052e605898e10b031d08e51b5df172ebd008",
+  "executionEnabled": true,
+  "hardwareValidated": false
+}
