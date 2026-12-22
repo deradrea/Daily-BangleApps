@@ -109,6 +109,9 @@
       "name": "veranode.owner"
     },
     {
+      "name": "veranode.renew"
+    },
+    {
       "name": "veranode.face.json"
     },
     {

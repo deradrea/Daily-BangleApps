@@ -80,6 +80,32 @@ exports.create = function(env) {
     clearConsent(); answer(req.id, {authorized: !!(owner || displaySession)}, (owner || displaySession) ? null : "Collegamento non autorizzato");
     return true;
   }
+  // The trusted relay can advance only the server's 36-hour series.
+  // Never accept a replacement profile, context, rule or clock from this command.
+  function renewal() {
+    var p = env.node.state.policy;
+    if (!owner || !owner.relay || !env.bonded || !env.bonded() || !p ||
+        p.user !== owner.user || p.scope !== owner.scope || p.mac !== env.mac ||
+        !Array.isArray(p.rules) || p.rules.length || !env.trustedRenewal ||
+        !env.trustedRenewal(p)) return null;
+    return {revision:p.revision,expiresAt:p.expiresAt};
+  }
+  function renew(req) {
+    var previous = renewal(), step = 129600000;
+    if (!previous || !env.node.appSessionActive() || req.base !== previous.revision ||
+        typeof req.revision !== "number" || Math.floor(req.revision) !== req.revision ||
+        req.revision <= previous.revision || req.revision > 2147483647 ||
+        req.profile !== undefined || req.rules !== undefined)
+      throw new Error("Rinnovo non autorizzato");
+    var now = env.clock.now(), expiry = previous.expiresAt + (req.revision-previous.revision)*step;
+    if (expiry !== req.expiresAt || !(expiry > now + 43200000 && expiry <= now + 172800000))
+      throw new Error("Rinnovo fuori finestra");
+    var next = JSON.parse(JSON.stringify(env.node.state.policy));
+    next.expiresAt = expiry;
+    next.revision = req.revision;
+    env.node.installPolicy(next,true);
+    return renewal();
+  }
   function handle(req) {
     // Espruino does not implement bounded regex repetitions such as {1,40}.
     if (!req || typeof req.id !== "string" || req.id.length < 1 || req.id.length > 40 || !/^[a-z0-9_-]+$/i.test(req.id)) { diagnostics.invalidIds++; return; }
@@ -159,7 +185,7 @@ exports.create = function(env) {
     if (req.op === "revoke") { owner = null; clearDisplay(); clearConsent(); answer(req.id, {revoked: true}); return; }
     if(!owner && displaySession && req.op!=="settings_get" && req.op!=="settings_set") {answer(req.id,null,"Sessione limitata al display");return;}
     if (!owner && !displaySession) { answer(req.id, null, "Conferma sul Bangle richiesta"); return; }
-    if (owner && owner.relay && !["status","clock","clock_sync","batch","sample_index","ack","collection_state","collection_session"].includes(req.op)) {
+    if (owner && owner.relay && !["status","clock","clock_sync","batch","sample_index","ack","collection_state","collection_session","renew_collection"].includes(req.op)) {
       answer(req.id,null,"Sessione limitata alla raccolta");return;
     }
     if (owner && owner.relay && req.op === "clock_sync" && req.source !== "vera_server") {
@@ -206,7 +232,12 @@ exports.create = function(env) {
         }
         answer(req.id, snapshot);
       } else if (req.op === "collection_state") {
-        answer(req.id, {mode: state.collectionMode, active: node.appSessionActive(), pending: node.samples.pending()});
+        var collection = {mode: state.collectionMode, active: node.appSessionActive(), pending: node.samples.pending()};
+        var offer = renewal();
+        if (offer) collection.renewal = offer;
+        answer(req.id, collection);
+      } else if (req.op === "renew_collection") {
+        answer(req.id, renew(req));
       } else if (req.op === "collection_session") {
         if (req.seconds !== 0 && state.policy && (state.policy.user !== owner.user || state.policy.scope !== owner.scope))
           throw new Error("Configurazione orologio non associata alla sessione");

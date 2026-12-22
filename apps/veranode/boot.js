@@ -47,6 +47,23 @@
   try {
   var storage = require("Storage");
   var core = require("veranode.core.js");
+  // An explicit per-phone grant is installed only on a provisioned collector.
+  var grant;
+  try { grant = core.unpack(storage.read("veranode.renew")); }
+  catch (e) { grant = undefined; } // A missing grant must never prevent collection.
+  if (grant && grant.v === 1 && typeof NRF.setSecurity === "function") {
+    var settings = storage.readJSON("setting.json",1) || {};
+    if (!settings.passkey && !settings.privacy && !NRF.getSecurityStatus().mitm_protected)
+      try { NRF.setSecurity({bond:true,lesc:true}); } catch (e) { /* Older radio retains its existing security. */ }
+  }
+  function trustedRenewal(p) {
+    if (!grant || grant.v !== 1 || grant.mac !== p.mac || grant.user !== p.user ||
+        grant.scope !== p.scope || !(grant.revision > 0) || grant.revision > p.revision ||
+        p.expiresAt !== grant.expiresAt + (p.revision-grant.revision)*129600000 || !grant.peer || !NRF.resolveAddress) return false;
+    var status = NRF.getSecurityStatus();
+    return !!(status.encrypted && status.bonded && status.connected_addr &&
+      NRF.resolveAddress(status.connected_addr) === grant.peer);
+  }
   var wire = require("veranode.wire.js"), server, txBytes = 20;
   var ids = {
     "2a37": "180d", "2a1f": "181a",
@@ -128,7 +145,8 @@
         batteryPercent: E.getBattery(), charging: Bangle.isCharging(),
         storageFreeBytes: storage.getFree()};
     },
-    clock: {setTimeout: setTimeout, clearTimeout: clearTimeout},
+    clock: {now: Date.now, setTimeout: setTimeout, clearTimeout: clearTimeout},
+    trustedRenewal: trustedRenewal,
     encrypted: function() { return !!NRF.getSecurityStatus().encrypted; },
     bonded: function() { return !!NRF.getSecurityStatus().bonded; },
     consent: function(value) { global.VeraNode.state.consent = value; global.VeraNode.changed(); },
