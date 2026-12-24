@@ -3,7 +3,14 @@ const crypto=require('node:crypto');
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
 function select(read,channel){
  if(channel!==undefined&&channel!=='beta')throw Error('Invalid runtime channel');
- const config=JSON.parse(read(channel==='beta'?'releases/veranode-runtime-beta.json':'releases/veranode-runtime.json'));
+ return load(read,channel==='beta'?'releases/veranode-runtime-beta.json':'releases/veranode-runtime.json');
+}
+// A preserving upgrade under test must not move either published installer.
+function selectUpgradeCandidate(read){
+ return load(read,'releases/veranode-runtime-candidate.json');
+}
+function load(read,file){
+ const config=JSON.parse(read(file));
  if(!config||Object.keys(config).sort().join(',')!=='path,revision,sha256'||
    !/^veranode-0\.2\.0-dev-[a-f0-9]{16}$/.test(config.revision)||
    !/^[a-f0-9]{64}$/.test(config.sha256)||
@@ -16,4 +23,4 @@ function select(read,channel){
  for(const file of bundle.files){const b=Buffer.from(file.base64,'base64');if(b.length!==file.size||sha(b)!==file.sha256)throw Error('Selected runtime file changed');}
  return {packageSha256:config.sha256,revision:config.revision,files:bundle.files};
 }
-module.exports={select};
+module.exports={select,selectUpgradeCandidate};

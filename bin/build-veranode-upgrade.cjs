@@ -24,8 +24,9 @@ function build(output=path.join(root,'dist/veranode-upgrade'),options={}){
  });
  const selectionSource=committed('bin/veranode-runtime-selection.cjs');
  if(!fs.readFileSync(path.join(root,'bin/veranode-runtime-selection.cjs')).equals(selectionSource))throw Error('Runtime selector differs from canonical source');
- const select=require('./veranode-runtime-selection.cjs').select;
- const stable=select(committed),target=options.channel===undefined?stable:select(committed,options.channel);
+ const {select,selectUpgradeCandidate}=require('./veranode-runtime-selection.cjs');
+ const stable=select(committed);
+ const target=options.channel==='candidate'?selectUpgradeCandidate(committed):select(committed,options.channel);
  const rows=files=>files.map(({name,size,sha256})=>({name,size,sha256}));
  for(const runtime of [stable,target]){
   if(!packages.some(p=>p.packageSha256===runtime.packageSha256))packages.push(runtime);
@@ -55,5 +56,5 @@ function build(output=path.join(root,'dist/veranode-upgrade'),options={}){
  if(fs.existsSync(dfile)){if(fs.readFileSync(dfile,'utf8')!==dbytes)throw Error('Immutable descriptor conflict');}else fs.writeFileSync(dfile,dbytes,{flag:'wx'});
  return {revision,sha256,size:payload.length,path:file,descriptor,plan};
 }
-if(require.main===module){const r=build(undefined,process.argv.includes('--beta')?{channel:'beta'}:{});console.log(JSON.stringify({revision:r.revision,sha256:r.sha256,size:r.size,path:r.path}));}
+if(require.main===module){const r=build(undefined,process.argv.includes('--candidate')?{channel:'candidate'}:{});console.log(JSON.stringify({revision:r.revision,sha256:r.sha256,size:r.size,path:r.path}));}
 module.exports={build};
