@@ -31,3 +31,42 @@ for(const k of ['peer','bond','encrypted','early','rules','stale','change','expi
  assert.equal(f.renew(k==='change'?{rules:[{}]}:k==='expired'?{expiresAt:0}:k==='stale'?{base:2}:{}).ok,false);
  assert.equal(f.n.state.policy.revision,3);
  });}
+test('offline alerts advertise a pending journal without changing samples or acknowledging it',()=>{
+ const f=fixture(11,policy().rules);
+ const seq=f.n.samples.next, before=f.call('collection_state').result;
+ assert.equal(before.alertRevision,3);
+ assert.equal(before.alertExpiry,f.old.expiresAt);
+ assert.equal(before.renewal,undefined);
+ for (const bpm of [108,109,110]) {
+  f.p.bus.emit('HRM',{bpm,confidence:90});
+  f.p.clock.advance(1000);
+ }
+ const current=f.call('collection_state').result;
+ assert.equal(current.eventPending,before.eventPending+1);
+ assert.equal(f.n.state.queue.length,1);
+ assert.equal(f.n.samples.next,seq);
+ assert.equal(f.call('collection_state').result.eventPending,current.eventPending);
+ assert.equal(f.renew().ok,false);
+ f.n.dispose();
+});
+test('expired rules cannot reopen, even during live sensor input',()=>{
+ const f=fixture(1,policy().rules);
+ f.p.clock.time=f.old.expiresAt;
+ const events=[];
+ const engine=new core.RuleEngine(f.old,event=>events.push(event));
+ for (let i=0;i<5;i++) {
+   const at=f.p.clock.now()+i*1000;
+   engine.evaluate({battito:{value:111,quality:90,at}},at);
+ }
+ assert.deepEqual(events,[]);
+ const bad=policy();bad.rules[0].qualityMin=-1;
+ assert.throws(()=>core.validatePolicy(bad,bad.mac));
+ f.n.dispose();
+});
+test('at a shared boundary the same alert does not flap',()=>{
+ const data=policy(),events=[];
+ data.rules[0].exit=100;
+ const engine=new core.RuleEngine(data,e=>events.push(e.type));
+ for (let i=1;i<=8;i++) engine.evaluate({battito:{at:i*1000,value:i===8?99:100,quality:90}},i*1000);
+ assert.deepEqual(events,['opened','returned']);
+});

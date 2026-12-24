@@ -40,3 +40,21 @@ test('upgrade provenance selects the canonical target, retains prior sources and
   assert.equal(r.descriptor.executionEnabled,true);assert.equal(r.descriptor.hardwareValidated,false);
  }finally{fs.rmSync(out,{recursive:true,force:true});}
 });
+
+test('explicit beta upgrade accepts the pinned stable source and does not change the default',()=>{
+ const make=require('../../bin/build-veranode-upgrade.cjs').build;
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vera-preserve-beta-'));
+ const stable=make(dir),beta=make(dir,{channel:'beta'});
+ const chosen=require('../../releases/veranode-runtime-beta.json');
+ assert.equal(stable.descriptor.targetRevision,require('../../releases/veranode-runtime.json').revision);
+ assert.equal(beta.descriptor.targetRevision,chosen.revision);
+ assert.equal(beta.descriptor.targetPackageSha256,chosen.sha256);
+ assert.ok(beta.plan.sources.some(s=>s.revision===stable.descriptor.targetRevision));
+ assert.equal(beta.plan.eraseAllowed,false);
+ assert.equal(beta.plan.preserveProfile,true);
+ assert.equal(beta.plan.preserveSamples,true);
+ assert.equal(beta.plan.preservesFirmware,true);
+ assert.equal(beta.descriptor.hardwareValidated,false);
+ assert.equal(make(dir).sha256,stable.sha256);
+ assert.throws(()=>make(dir,{channel:'preview'}),/Invalid runtime channel/);
+});

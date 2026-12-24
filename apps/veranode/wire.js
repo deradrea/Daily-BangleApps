@@ -223,7 +223,7 @@ exports.create = function(env) {
         snapshot.contextConfigured = !!state.policy;
         snapshot.configuration = state.policy ? {user:state.policy.user,scope:state.policy.scope,
           revision:state.policy.revision,expiresAt:state.policy.expiresAt,
-          stale:Date.now()>state.policy.expiresAt} : null;
+          stale:env.clock.now()>=state.policy.expiresAt} : null;
         snapshot.capabilities.displaySettings = !!node.displaySettings;
         snapshot.capabilities.administrativeErase = !!(node.administration && node.administration.status().executionEnabled);
         if (env.describe) {
@@ -233,6 +233,14 @@ exports.create = function(env) {
         answer(req.id, snapshot);
       } else if (req.op === "collection_state") {
         var collection = {mode: state.collectionMode, active: node.appSessionActive(), pending: node.samples.pending()};
+        // Signal a pending journal independently from the 30 s sample cursor.
+        // Values and ACKs still use the authenticated custody protocol.
+        if (state.policy && owner && state.policy.scope === owner.scope &&
+            state.policy.user === owner.user && state.policy.rules.length) {
+          collection.eventPending = node.events.pending();
+          collection.alertExpiry = state.policy.expiresAt;
+          collection.alertRevision = state.policy.revision;
+        }
         var offer = renewal();
         if (offer) collection.renewal = offer;
         answer(req.id, collection);

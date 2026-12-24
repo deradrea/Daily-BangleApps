@@ -240,6 +240,7 @@ function validatePolicy(policy, mac) {
         Object.prototype.hasOwnProperty.call(Object.prototype, rule.id) || ids.includes(rule.id) ||
         !["battito", "temperatura"].includes(rule.metric) || !["high", "low"].includes(rule.direction) ||
         !finite(rule.enter) || !finite(rule.exit) || !finite(rule.durationMs) || rule.durationMs < 0 || rule.durationMs > 3600000 ||
+        (rule.qualityMin !== undefined && (!finite(rule.qualityMin) || rule.qualityMin < 0 || rule.qualityMin > 100)) ||
         !finite(rule.maxAgeMs) || rule.maxAgeMs < 1000 || rule.maxAgeMs > 300000 ||
         !finite(rule.maxGapMs) || rule.maxGapMs < 1000 || rule.maxGapMs > rule.maxAgeMs ||
         (rule.direction === "high" ? rule.exit > rule.enter : rule.exit < rule.enter) ||
@@ -318,6 +319,9 @@ Cues.prototype.start = function(value) {
 function RuleEngine(policy, emit) { this.policy = policy; this.emit = emit; this.states = {}; }
 RuleEngine.prototype.evaluate = function(values, now) {
   var self = this;
+  // An expired rule cannot open a new incident. Sampling and pending
+  // interactions are independent of this authorization.
+  if (!finite(now) || now >= this.policy.expiresAt) return;
   this.policy.rules.forEach(function(rule) {
     var state = self.states[rule.id] || (self.states[rule.id] = {since: null, last: null, active: false});
     var sample = values[rule.metric];
@@ -338,7 +342,7 @@ RuleEngine.prototype.evaluate = function(values, now) {
           metric: rule.metric, value: sample.value, at: sample.at, policyStale: now > self.policy.expiresAt});
       }
     } else if (!state.active) state.since = null;
-    else if (returned) {
+    else if (returned && !outside) {
       state.active = false; state.since = null;
       self.emit({rule: rule.id, revision: self.policy.revision, type: "returned", metric: rule.metric,
         value: sample.value, at: sample.at});

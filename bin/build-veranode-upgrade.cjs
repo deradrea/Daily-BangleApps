@@ -14,6 +14,7 @@ function build(output=path.join(root,'dist/veranode-upgrade'),options={}){
  if(!sameBuilder && !options.sourceCommit)throw Error('Commit the upgrade builder before producing an official artifact');
  if(options.sourceCommit && !sameBuilder){
   const Module=require('node:module'),previous=new Module(__filename,module);previous.filename=__filename;previous.paths=module.paths;previous._compile(historical.toString(),__filename);
+  if(options.channel!==undefined)throw Error('Historical builds must use their original selection');
   return previous.exports.build(output,{sourceCommit});
  }
  function committed(relative){const bytes=cp.execFileSync('git',['show',sourceCommit+':'+relative],{cwd:root});inputs[relative]=hash(bytes);return bytes;}
@@ -23,8 +24,12 @@ function build(output=path.join(root,'dist/veranode-upgrade'),options={}){
  });
  const selectionSource=committed('bin/veranode-runtime-selection.cjs');
  if(!fs.readFileSync(path.join(root,'bin/veranode-runtime-selection.cjs')).equals(selectionSource))throw Error('Runtime selector differs from canonical source');
- const target=require('./veranode-runtime-selection.cjs').select(committed),rows=files=>files.map(({name,size,sha256})=>({name,size,sha256}));
- if(!packages.some(p=>p.packageSha256===target.packageSha256))packages.push(target);
+ const select=require('./veranode-runtime-selection.cjs').select;
+ const stable=select(committed),target=options.channel===undefined?stable:select(committed,options.channel);
+ const rows=files=>files.map(({name,size,sha256})=>({name,size,sha256}));
+ for(const runtime of [stable,target]){
+  if(!packages.some(p=>p.packageSha256===runtime.packageSha256))packages.push(runtime);
+ }
  const bootupdate=committed('apps/boot/bootupdate.js'),bootloader=committed('apps/boot/bootloader.js');
  const crlf=bytes=>Buffer.from(bytes.toString('utf8').replace(/\r?\n/g,'\r\n'));
  const variants=bytes=>[...new Set([hash(bytes),hash(crlf(bytes))])];
@@ -50,5 +55,5 @@ function build(output=path.join(root,'dist/veranode-upgrade'),options={}){
  if(fs.existsSync(dfile)){if(fs.readFileSync(dfile,'utf8')!==dbytes)throw Error('Immutable descriptor conflict');}else fs.writeFileSync(dfile,dbytes,{flag:'wx'});
  return {revision,sha256,size:payload.length,path:file,descriptor,plan};
 }
-if(require.main===module){const r=build();console.log(JSON.stringify({revision:r.revision,sha256:r.sha256,size:r.size,path:r.path}));}
+if(require.main===module){const r=build(undefined,process.argv.includes('--beta')?{channel:'beta'}:{});console.log(JSON.stringify({revision:r.revision,sha256:r.sha256,size:r.size,path:r.path}));}
 module.exports={build};
