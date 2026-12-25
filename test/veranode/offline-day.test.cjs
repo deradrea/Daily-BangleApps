@@ -15,7 +15,7 @@ test('startup inventories StorageFiles once and reports real recovery progress w
  assert.equal(inventories,1);assert.deepEqual([...p.storage.files.entries()],raw);
  assert.equal(n.samples.checkpoint.epoch,before.checkpoint.epoch);
  assert.deepEqual(steps.filter(s=>s.phase==='Campioni').map(s=>[s.done,s.total]),[[0,3],[1,3],[2,3],[3,3]]);
- assert.equal(steps.at(-1).phase,'Profilo');n.start();assert.equal(steps.at(-1).phase,'Pronto');n.dispose();
+ assert.equal(steps.at(-1).phase,'Impostazioni');n.start();assert.equal(steps.at(-1).phase,'Pronto');n.dispose();
 });
 
 test('expanded journal retains legacy full archive and continues its epoch and sequence', () => {

@@ -235,9 +235,9 @@
     pageHeader("Configurazione");
     var policyColor=state.policy && !state.policyStale?colors.success:colors.warning;
     icon("profile",24,51,policyColor);
-    text(state.policyStale ? "Scaduta" : state.policy ? "Applicata" : "Da applicare", 103, 41, 19, policyColor, 0);
+    text(state.policyStale ? "Verifica" : state.policy ? "Attiva" : "Da app", 103, 41, 19, policyColor, 0);
     var rules = state.policy && Array.isArray(state.policy.rules) ? state.policy.rules.length : null;
-    text(state.policy && !state.policyStale ? "Revisione " + state.policy.revision : "La raccolta continua", w / 2, 74, 17, colors.text, 0);
+    text(state.policy && state.policy.v===2 ? "Sincronizzata" : "Raccolta da app", w / 2, 74, 17, colors.text, 0);
     text(state.policy && !state.policyStale ? rules ? rules + " regole avvisi" : "Senza regole avvisi" : "Verifica da Vera App", w / 2, 104, 16, colors.text, 0);
     button(8, 134, 168, 174, "Indietro", 18);
   }
@@ -636,7 +636,7 @@
     }
     if (state.consent && !ui.alert) {
       present({id: state.consent.id, channel: "consent", severity: "warning",
-        presentation: {mode: "question", question: state.consent.purpose==="display" ? "Modificare display?" : "Consentire Vera App?", light: false, sound: false,
+        presentation: {mode: "question", question: state.consent.purpose==="settings" ? "Avvisi automatici?" : state.consent.purpose==="display" ? "Modificare display?" : "Consentire Vera App?", light: false, sound: false,
           vibration: false, dismiss: "either", repeats: 1, pulseMs: 150}}); return;
     }
     if (state.queue.length && !ui.alert) { present(state.queue[0]); return; }

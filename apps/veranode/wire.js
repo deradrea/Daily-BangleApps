@@ -71,7 +71,8 @@ exports.create = function(env) {
         displayTimer=env.clock.setTimeout(clearDisplay,300000);
       }
       else {
-        owner = {user: req.user, scope: req.scope, relay: !!req.relayKey};
+        owner = {user: req.user, scope: req.scope, relay: !!req.relayKey,
+          pair: req.pairSettings === true, deviceId:req.deviceId, assignmentId:req.assignmentId};
         if (req.relayKey) relayGrant = {key:req.relayKey, user:req.user, scope:req.scope};
       }
     }
@@ -84,7 +85,7 @@ exports.create = function(env) {
   // Never accept a replacement profile, context, rule or clock from this command.
   function renewal() {
     var p = env.node.state.policy;
-    if (!owner || !owner.relay || !env.bonded || !env.bonded() || !p ||
+    if (!owner || !owner.relay || !env.bonded || !env.bonded() || !p || p.v !== 1 ||
         p.user !== owner.user || p.scope !== owner.scope || p.mac !== env.mac ||
         !Array.isArray(p.rules) || p.rules.length || !env.trustedRenewal ||
         !env.trustedRenewal(p)) return null;
@@ -106,6 +107,52 @@ exports.create = function(env) {
     env.node.installPolicy(next,true);
     return renewal();
   }
+  function peer() {
+    return env.encrypted() && env.bonded && env.bonded() && env.assignedPeer && env.assignedPeer();
+  }
+  function sameAssignment(p, req) {
+    return p.deviceId === req.deviceId && p.assignmentId === req.assignmentId && p.peer === peer();
+  }
+  function settingsState() {
+    var p = env.node.state.policy;
+    if (p && p.v === 2) {
+      return {deviceId:p.deviceId,assignmentId:p.assignmentId,generation:p.generation,
+        paired:p.alertSync,ruleCount:p.rules.length,revision:p.revision};
+    }
+    return {generation:0,paired:false,ruleCount:p ? p.rules.length : 0};
+  }
+  function syncSettings(req) {
+    var n=env.node,p=n.state.policy,key=peer(),managed=p && p.v===2;
+    if (!key || !owner || !owner.deviceId || !owner.assignmentId ||
+        req.deviceId!==owner.deviceId || req.assignmentId!==owner.assignmentId ||
+        req.user!==owner.user || req.scope!==owner.scope || req.mac!==env.mac ||
+        (managed && !sameAssignment(p,req)) || n.state.storageError || n.state.maintenancePaused ||
+        !Array.isArray(req.rules) || req.rules.length>4 || (owner.relay && !n.appSessionActive()))
+      throw Error("Assegnazione non valida");
+    // A previous collection grant may never enable alerts or change their limits.
+    var canAlert=!!(owner.pair || (managed && p.alertSync));
+    if (!owner.pair && (!owner.relay || (!managed && !renewal()) || (!canAlert && req.rules.length)))
+      throw Error("Collega il Bangle per gli avvisi");
+    if (managed && req.generation === p.generation) {
+      // A repeated request after a lost reply must never replace active rules.
+      if (req.rules.length!==p.rules.length || req.rules.some(function(r,i){
+        var saved=p.rules[i];
+        return !r || ["id","metric","direction","enter","exit","durationMs","qualityMin",
+          "maxAgeMs","maxGapMs","severity","source"].some(function(k){return r[k]!==saved[k];});
+      })) throw Error("Regole incoerenti");
+      if (!owner.pair || p.alertSync) return settingsState();
+    }
+    if (managed && req.generation < p.generation) throw Error("Impostazioni superate");
+    req.rules.forEach(function(r){
+      if (!r || r.id!==r.metric+"_"+r.direction || r.edit!==undefined || r.presentation!==undefined ||
+          (r.direction==="high" ? r.exit>=r.enter : r.exit<=r.enter)) throw Error("Regola non valida");
+    });
+    if (n.events.pending() && (p && p.rules.length)) throw Error("Prima recupera gli avvisi");
+    n.installPolicy({v:2,user:owner.user,scope:owner.scope,mac:env.mac,revision:p?p.revision+1:1,
+      deviceId:req.deviceId,assignmentId:req.assignmentId,generation:req.generation,
+      peer:key,alertSync:canAlert,rules:req.rules},true);
+    return settingsState();
+  }
   function handle(req) {
     // Espruino does not implement bounded regex repetitions such as {1,40}.
     if (!req || typeof req.id !== "string" || req.id.length < 1 || req.id.length > 40 || !/^[a-z0-9_-]+$/i.test(req.id)) { diagnostics.invalidIds++; return; }
@@ -115,6 +162,7 @@ exports.create = function(env) {
     // Public transport metadata only. No identity, samples or authorization.
     if (req.op === "link_security") {
       var security = {encrypted: !!env.encrypted()};
+      if (env.assignedPeer) security.assignmentSettings=2;
       if (typeof env.bonded === "function" && typeof env.node.bindAppOwner === "function")
         security.assignedCollection = true;
       answer(req.id, security); return;
@@ -133,12 +181,13 @@ exports.create = function(env) {
     if (req.op === "collection_resume") {
       var policy = env.node.state.policy;
       if (pending || owner || displaySession || !relayGrant || relayGrant.key !== req.relayKey ||
+          (policy && policy.v===2 && (!sameAssignment(policy,relayGrant) || !sameAssignment(policy,req))) ||
           (typeof env.bonded === "function" && !env.bonded()) ||
           (policy && (policy.user !== relayGrant.user || policy.scope !== relayGrant.scope)) ||
           req.mac !== env.mac || !env.node.appSessionActive()) {
         answer(req.id, {authorized:false}); return;
       }
-      owner = {user:relayGrant.user, scope:relayGrant.scope, relay:true};
+      owner = {user:relayGrant.user, scope:relayGrant.scope, relay:true,deviceId:relayGrant.deviceId,assignmentId:relayGrant.assignmentId};
       answer(req.id,{authorized:true}); return;
     }
     if (req.op === "authorize") {
@@ -159,6 +208,10 @@ exports.create = function(env) {
       if (policy && (policy.user !== req.user || policy.scope !== req.scope)) {
         answer(req.id, null, "Device assegnato a un altro contesto"); return;
       }
+      if ((policy && policy.v===2 && !sameAssignment(policy,req)) ||
+          (req.pairSettings && (req.relayKey || !peer() || !req.deviceId || !req.assignmentId))) {
+        answer(req.id,null,"Verifica assegnazione e telefono associato");return;
+      }
       // Mobile verifies the current assignment with Vera before opening this
       // relay. First use trusts that assigned App on an already bonded phone;
       // persist its context before authorizing, then reject context changes.
@@ -167,8 +220,8 @@ exports.create = function(env) {
         if (!env.bonded()) { answer(req.id, null, "Galaxy non associato al Bangle"); return; }
         try { env.node.bindAppOwner(req.user, req.scope); }
         catch (e) { answer(req.id, null, e.message || "Legame App da verificare"); return; }
-        owner = {user: req.user, scope: req.scope, relay: true};
-        relayGrant = {key: req.relayKey, user: req.user, scope: req.scope};
+        relayGrant = {key: req.relayKey, user: req.user, scope: req.scope,deviceId:req.deviceId,assignmentId:req.assignmentId};
+        owner = {user: req.user, scope: req.scope, relay: true,deviceId:req.deviceId,assignmentId:req.assignmentId};
         if (req.prepareHeart === true && env.node.prepareHeart) {
           try { owner.preparedAt = env.node.prepareHeart(); }
           catch (_) { /* Session startup retries sensor power normally. */ }
@@ -178,14 +231,17 @@ exports.create = function(env) {
         answer(req.id, {authorized: true, authorization: "assigned-bond-v1"}); return;
       }
       owner = null; clearDisplay(); env.node.state.peerName = null; pending = req;
-      env.consent({id: req.id, user: req.user, scope: req.scope, decide: decide});
+      env.consent({id: req.id, user: req.user, scope: req.scope, purpose:req.pairSettings?"settings":"management", decide: decide});
       consentTimer = env.clock.setTimeout(function() { decide(false); }, 60000);
       return;
     }
     if (req.op === "revoke") { owner = null; clearDisplay(); clearConsent(); answer(req.id, {revoked: true}); return; }
     if(!owner && displaySession && req.op!=="settings_get" && req.op!=="settings_set") {answer(req.id,null,"Sessione limitata al display");return;}
     if (!owner && !displaySession) { answer(req.id, null, "Conferma sul Bangle richiesta"); return; }
-    if (owner && owner.relay && !["status","clock","clock_sync","batch","sample_index","ack","collection_state","collection_session","renew_collection"].includes(req.op)) {
+    if (owner && owner.pair && !["status","sync_settings"].includes(req.op)) {
+      answer(req.id,null,"Solo impostazioni automatiche");return;
+    }
+    if (owner && owner.relay && !["status","sync_settings","clock","clock_sync","batch","sample_index","ack","collection_state","collection_session","renew_collection"].includes(req.op)) {
       answer(req.id,null,"Sessione limitata alla raccolta");return;
     }
     if (owner && owner.relay && req.op === "clock_sync" && req.source !== "vera_server") {
@@ -223,7 +279,9 @@ exports.create = function(env) {
         snapshot.contextConfigured = !!state.policy;
         snapshot.configuration = state.policy ? {user:state.policy.user,scope:state.policy.scope,
           revision:state.policy.revision,expiresAt:state.policy.expiresAt,
-          stale:env.clock.now()>=state.policy.expiresAt} : null;
+          stale:state.policy.v!==2 && env.clock.now()>=state.policy.expiresAt} : null;
+        if (env.assignedPeer) snapshot.settings=settingsState();
+        if (state.policy && state.policy.v===2) snapshot.configuration.automatic=true;
         snapshot.capabilities.displaySettings = !!node.displaySettings;
         snapshot.capabilities.administrativeErase = !!(node.administration && node.administration.status().executionEnabled);
         if (env.describe) {
@@ -241,9 +299,12 @@ exports.create = function(env) {
           collection.alertExpiry = state.policy.expiresAt;
           collection.alertRevision = state.policy.revision;
         }
+        if (env.assignedPeer) collection.settings=settingsState();
         var offer = renewal();
         if (offer) collection.renewal = offer;
         answer(req.id, collection);
+      } else if (req.op === "sync_settings") {
+        answer(req.id,syncSettings(req));
       } else if (req.op === "renew_collection") {
         answer(req.id, renew(req));
       } else if (req.op === "collection_session") {
@@ -269,7 +330,7 @@ exports.create = function(env) {
       } else if (req.op === "clock_sync") {
         answer(req.id, node.syncClock(req));
       } else if (req.op === "profile") {
-        if (!req.profile || req.profile.user !== owner.user || req.profile.scope !== owner.scope) throw new Error("Profilo fuori contesto");
+        if (!req.profile || req.profile.v!==1 || req.profile.user !== owner.user || req.profile.scope !== owner.scope) throw new Error("Profilo fuori contesto");
         var revision = node.installPolicy(req.profile, true);
         answer(req.id, {appliedRevision: revision});
       } else if (req.op === "admin_status" || req.op === "admin_challenge" || req.op === "admin_offer" || req.op === "admin_plan") {

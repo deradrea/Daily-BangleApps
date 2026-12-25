@@ -166,7 +166,7 @@ exports.create = function(env) {
     state.values[field] = {value: value, at: clock.now(), quality: quality};
     if (state.collectionMode === "app" && appUntil <= clock.now()) { changed(); return; }
     if (engine) {
-      state.policyStale = clock.now() >= state.policy.expiresAt;
+      state.policyStale = core.stale(state.policy,clock.now());
       if (!state.policyStale) engine.evaluate(state.values, clock.now());
     }
     notify(); changed();
@@ -216,7 +216,7 @@ exports.create = function(env) {
     if (acc && [acc.x, acc.y, acc.z].every(function(v) { return typeof v === "number" && isFinite(v); })) {
       ingest("accelerometro", {x: acc.x, y: acc.y, z: acc.z}, 100);
     }
-    state.policyStale = !!state.policy && clock.now() >= state.policy.expiresAt;
+    state.policyStale = !!state.policy && core.stale(state.policy,clock.now());
     var now = clock.now();
     if (state.collectionMode === "app" && (!appWindow || appUntil < now)) {
       if (appWindow) quietSensors();
@@ -254,7 +254,11 @@ exports.create = function(env) {
       throw new Error("Cambio utente: necessaria procedura di riassegnazione");
     }
     if (state.policy && canonical.revision <= state.policy.revision) throw new Error("Revisione obsoleta");
-    if (canonical.expiresAt <= clock.now()) throw new Error("Profilo scaduto");
+    if (core.stale(canonical,clock.now())) throw new Error("Profilo scaduto");
+    if (state.policy && state.policy.v === 2 && (canonical.v !== 2 ||
+        canonical.assignmentId !== state.policy.assignmentId || canonical.deviceId !== state.policy.deviceId ||
+        canonical.peer !== state.policy.peer || canonical.generation < state.policy.generation))
+      throw new Error("Assegnazione cambiata");
     storage.write("veranode.policy.json", core.pack(canonical));
     var readback = core.unpack(storage.read("veranode.policy.json"));
     if (!readback || JSON.stringify(readback) !== JSON.stringify(canonical)) throw new Error("Profilo non applicato");
@@ -263,12 +267,12 @@ exports.create = function(env) {
     storeEvent("policy", {revision: canonical.revision}); saveAlerts(); changed();
     return canonical.revision;
   }
-  if (env.progress) env.progress("Profilo", 0, 0);
+  if (env.progress) env.progress("Impostazioni", 0, 0);
   var saved = core.unpack(storage.read("veranode.policy.json"));
   if (saved) {
     try {
       state.policy = core.validatePolicy(saved, state.mac);
-      state.policyStale = clock.now() >= saved.expiresAt;
+      state.policyStale = core.stale(saved,clock.now());
       engine = new core.RuleEngine(state.policy, onRule);
     } catch (e) { state.storageError = "Profilo da verificare"; }
   }

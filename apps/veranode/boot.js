@@ -147,6 +147,11 @@
     },
     clock: {now: Date.now, setTimeout: setTimeout, clearTimeout: clearTimeout},
     trustedRenewal: trustedRenewal,
+    assignedPeer: function() {
+      var s = NRF.getSecurityStatus();
+      if (s.encrypted && s.bonded && s.connected_addr && NRF.resolveAddress)
+        return NRF.resolveAddress(s.connected_addr);
+    },
     encrypted: function() { return !!NRF.getSecurityStatus().encrypted; },
     bonded: function() { return !!NRF.getSecurityStatus().bonded; },
     consent: function(value) { global.VeraNode.state.consent = value; global.VeraNode.changed(); },

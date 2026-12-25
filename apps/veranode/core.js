@@ -227,11 +227,23 @@ function validUserUuid(value) {
     parts[2].length === 4 && parts[2][0] === "4" && parts[3].length === 4 &&
     /^[89ab]/i.test(parts[3]) && parts[4].length === 12;
 }
+function validNumber(value) {
+  return finite(value) && value > 0 && value <= 2147483647 && Math.floor(value) === value;
+}
+function automatic(policy) {
+  return policy && policy.v === 2 && validNumber(policy.assignmentId) &&
+    validNumber(policy.deviceId) && validNumber(policy.generation) &&
+    typeof policy.peer === "string" && policy.peer.length > 0 && policy.peer.length <= 48 &&
+    typeof policy.alertSync === "boolean" && (policy.alertSync || !policy.rules.length) &&
+    policy.expiresAt === undefined;
+}
+function stale(policy, now) { return policy.v !== 2 && now >= policy.expiresAt; }
 function validatePolicy(policy, mac) {
-  if (!policy || policy.v !== 1 || !finite(policy.revision) || Math.floor(policy.revision) !== policy.revision || policy.revision < 1 ||
+  if (!policy || !finite(policy.revision) || Math.floor(policy.revision) !== policy.revision || policy.revision < 1 ||
       !validUserUuid(policy.user) ||
       typeof policy.scope !== "string" || !policy.scope || policy.scope.length > 120 ||
-      policy.mac !== mac || !finite(policy.expiresAt) || !Array.isArray(policy.rules) || policy.rules.length > 8) {
+      policy.mac !== mac || !Array.isArray(policy.rules) || policy.rules.length > 8 ||
+      (policy.v === 1 ? !finite(policy.expiresAt) : !automatic(policy))) {
     throw new Error("Profilo non valido");
   }
   var ids = [];
@@ -321,7 +333,7 @@ RuleEngine.prototype.evaluate = function(values, now) {
   var self = this;
   // An expired rule cannot open a new incident. Sampling and pending
   // interactions are independent of this authorization.
-  if (!finite(now) || now >= this.policy.expiresAt) return;
+  if (!finite(now) || stale(this.policy, now)) return;
   this.policy.rules.forEach(function(rule) {
     var state = self.states[rule.id] || (self.states[rule.id] = {since: null, last: null, active: false});
     var sample = values[rule.metric];
@@ -339,7 +351,7 @@ RuleEngine.prototype.evaluate = function(values, now) {
       if (sample.at - state.since >= rule.durationMs) {
         state.active = true;
         self.emit({rule: rule.id, revision: self.policy.revision, type: "opened", severity: rule.severity,
-          metric: rule.metric, value: sample.value, at: sample.at, policyStale: now > self.policy.expiresAt});
+          metric: rule.metric, value: sample.value, at: sample.at, policyStale: stale(self.policy, now)});
       }
     } else if (!state.active) state.since = null;
     else if (returned && !outside) {
@@ -443,6 +455,7 @@ exports.Journal = Journal;
 exports.RuleEngine = RuleEngine;
 exports.DisplayState = DisplayState;
 exports.validatePolicy = validatePolicy;
+exports.stale = stale;
 exports.frames = frames;
 exports.pack = pack;
 exports.unpack = unpack;
