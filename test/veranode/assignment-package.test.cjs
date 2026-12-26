@@ -7,7 +7,7 @@ test('the preserving settings pilot only accepts the previous automatic settings
  const release=build(dir);assert.deepEqual(build(dir),release);
  const plan=JSON.parse(fs.readFileSync(path.join(dir,release.revision,'upgrade.json')));
  assert.equal(plan.sources.length,1);
- assert.equal(plan.sources[0].revision,'veranode-0.2.0-dev-56a5cd593abf769c');
+ assert.equal(plan.sources[0].revision,'veranode-0.2.0-dev-5a952ebde73ba5b3');
  assert.equal(plan.sources[0].packageSha256,plan.provenance.betaPreparation.sourceRuntimeSha256);
  assert.equal(plan.target.revision,require('../../releases/veranode-runtime-candidate.json').revision);
  assert.equal(plan.eraseAllowed,false);assert.equal(plan.preserveSamples,true);

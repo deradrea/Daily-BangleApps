@@ -7,8 +7,8 @@ const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const bytes = data => Buffer.from(JSON.stringify(data, null, 2) + '\n');
-const previous = 'veranode-0.2.0-dev-56a5cd593abf769c';
-const previousSha = '732311e1baa87248cffc153535c77dcdafcbafb996a3858f47abee7459015fb0';
+const previous = 'veranode-0.2.0-dev-5a952ebde73ba5b3';
+const previousSha = '51d5198f953d3626e843b9f7e3e4bf592ea2d41fd28ca809abe7139ad36b59de';
 const zeroSha = '10a3006b75ede520d65f2175c1c2a693f1d3f9499f84b7fdbbf599a7d53a2127';
 
 function build(output = path.join(root, 'dist/veranode-upgrade'), commit = 'HEAD') {
