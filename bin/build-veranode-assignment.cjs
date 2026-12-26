@@ -1,4 +1,4 @@
-/* Preserving pilot for watches already running the offline-alert candidate.
+/* Preserving pilot for watches already running automatic assignment settings.
  * No general install channel, firmware image or personal identifier is used. */
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
 const {execFileSync} = require('node:child_process');
@@ -7,8 +7,8 @@ const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const bytes = data => Buffer.from(JSON.stringify(data, null, 2) + '\n');
-const previous = 'veranode-0.2.0-dev-9448f77423a4eb30';
-const previousSha = '52217bd0a4147cf02d30bed2d04b18c4d77d8a096a991c4cca608764e4e68a10';
+const previous = 'veranode-0.2.0-dev-56a5cd593abf769c';
+const previousSha = '732311e1baa87248cffc153535c77dcdafcbafb996a3858f47abee7459015fb0';
 const zeroSha = '10a3006b75ede520d65f2175c1c2a693f1d3f9499f84b7fdbbf599a7d53a2127';
 
 function build(output = path.join(root, 'dist/veranode-upgrade'), commit = 'HEAD') {
