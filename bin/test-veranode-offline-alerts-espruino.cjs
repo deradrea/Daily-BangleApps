@@ -41,8 +41,28 @@ const res=value(`(function(){
  now+=1000;heart({bpm:80,confidence:90});
  var again=cmd({id:"d",op:"authorize",user:user,scope:scope,mac:mac,relayKey:user});
  var after=cmd({id:"e",op:"collection_state"}).result;
- return [auth.ok,live.result.active,initial.alertRevision,count,at,again.ok,after.eventPending-initial.eventPending,node.state.queue[0].returned,prompts];
+ var initialResult=[auth.ok,live.result.active,initial.alertRevision,count,at,again.ok,after.eventPending-initial.eventPending,node.state.queue[0].returned,prompts];
+ node.respond(node.state.queue[0].id);node.dispose();return initialResult;
 })()`.replace(/\n/g,' '));
+// Espruino can parse a journaled decimal to a slightly different float.
+// Reprinting that object must not invalidate an exact copy of the wire bytes.
+const fractional=value(`(function(){
+ var storage=require("Storage"),core=require("veranode.core.js"),user="11111111-1111-4111-8111-111111111111",scope="site."+user+".2",mac="AA:BB:CC:DD:EE:02";
+ var now=1797797245000,clock={now:function(){return now;},setInterval:function(){return 1;},clearInterval:function(){},setTimeout:function(){return 2;},clearTimeout:function(){}};
+ var x;
+ for(var i=1;i<200;i++){
+   x=32+i/997;
+   if(JSON.stringify(x)!==JSON.stringify(JSON.parse(JSON.stringify(x))))break;
+ }
+ var env={core:core,clock:clock,storage:storage,mac:mac,connected:function(){return false;},hrm:function(){return true;},on:function(){},off:function(){},pressure:function(){return {then:function(cb){cb({temperature:x});}};}};
+ var node=require("veranode.runtime.js").create(env);
+ node.start();node.installPolicy({user:user,scope:scope,mac:mac,v:1,revision:4,expiresAt:1797836691263,rules:[{id:"temperatura_high",metric:"temperatura",source:"barometer",direction:"high",enter:20,exit:19,durationMs:0,maxGapMs:45000,maxAgeMs:45000,qualityMin:1,severity:"warning"}]},true);
+ node.setAppSession(300,scope);
+ var fault=node.state.storageError, id=node.state.queue[0].id;
+ node.dispose();node=require("veranode.runtime.js").create(env);
+ return [i<200,!fault,node.state.queue.length,node.state.queue[0].id===id];
+})()`.replace(/\n/g,' '));
+assert.deepEqual(fractional,[true,true,1,true]);
 console.log(JSON.stringify(res));assert.deepEqual(res,[true,true,3,1,1797797103000,true,2,true,0]);
 }
 main().then(()=>process.exit(0),e=>{console.error(e);process.exit(1);});

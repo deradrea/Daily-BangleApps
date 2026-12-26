@@ -233,6 +233,25 @@ test('pending alerts and active rules survive reboot without reopening the same 
   node.dispose(); node = runtime.create(p.env); node.start();
   assert.equal(node.state.queue.length, 0); node.dispose();
 });
+test('alert state checks the exact stored bytes and detects a substituted or torn write', () => {
+  for (const damaged of [false, true]) {
+    const p = offlinePlatform(core), node = runtime.create(p.env);
+    node.start();
+    node.installPolicy(policy(), true);
+    const write = p.storage.write.bind(p.storage);
+    p.storage.write = (name, data) => {
+      if (/^veranode\.al[01]$/.test(name)) {
+        const state = core.unpack(data);
+        data = damaged ? data.slice(0, -2) : core.pack({...state, cursor: state.cursor + 1});
+      }
+      write(name, data);
+    };
+    [110,111,112].forEach(bpm => { p.bus.emit('HRM', {bpm, confidence: 90}); p.clock.advance(1000); });
+    assert.equal(node.state.storageError,'Stato alert da verificare');
+    assert.equal(node.state.queue.length,1);
+    node.dispose();
+  }
+});
 test('a torn latest alert checkpoint is recovered from the durable event journal', () => {
   const p = offlinePlatform(core); let node = runtime.create(p.env); node.start();
   node.installPolicy(policy(), true);

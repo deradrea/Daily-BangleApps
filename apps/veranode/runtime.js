@@ -115,8 +115,12 @@ exports.create = function(env) {
       scope: state.policy ? state.policy.scope : "unprovisioned"};
     var name = "veranode.al" + alertGeneration % 2;
     try {
-      storage.write(name, core.pack(value));
-      if (JSON.stringify(core.unpack(storage.read(name))) !== JSON.stringify(value)) throw new Error("Readback");
+      // Compare the exact encoded record. On Espruino, parsing and printing a
+      // barometer reading again can change its last decimal even on intact flash.
+      var encoded = core.pack(value);
+      storage.write(name, encoded);
+      var stored = storage.read(name);
+      if (stored !== encoded || !core.unpack(stored)) throw new Error("Readback");
     } catch (e) { state.storageError = "Stato alert da verificare"; }
   }
   function storeEvent(kind, data) {
