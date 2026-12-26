@@ -153,6 +153,36 @@ exports.create = function(env) {
       peer:key,alertSync:canAlert,rules:req.rules},true);
     return settingsState();
   }
+  // Separate, opt-in authorization. The PIN-approved installer pinned the
+  // server context before boot. No bearer token, PIN or relay claim is trusted.
+  function pairPhone(r) {
+    var n=env.node,p=n.state.policy,k=peer(),now=env.clock.now();
+    if (r.rules!==undefined || r.relayKey!==undefined || !k || !p || p.v!==2 || pending || owner || displaySession || !env.alertInstallation ||
+        n.appSessionActive() || n.state.storageError || n.state.maintenancePaused ||
+        p.mac!==env.mac || p.peer!==k || p.rules.length || p.generation!==r.generation ||
+        typeof r.context!=="string" || r.context.length>1200 ||
+        typeof r.proof!=="string" || r.proof.length!==64 || !/^[a-f0-9]+$/.test(r.proof))
+      throw Error("Contesto");
+    var a=env.alertInstallation(),b=a && a.binding;
+    if (!b || !b.operationId || b.operationId!==r.operationId || b.deviceId!==p.deviceId ||
+        b.mac!==p.mac || a.hash(r.context)!==b.contextSha256) throw Error("Installazione");
+    var c=JSON.parse(r.context),g=c.alert_link;
+    if (!g || g.v!==1 || c.actor_id!==b.actorId || c.device_active!==true ||
+        c.device_id!==p.deviceId || c.assignment_id!==p.assignmentId || c.user_uuid!==p.user ||
+        c.mac!==p.mac || p.scope!==g.origin+"."+p.user+"."+c.company_id ||
+        g.generation!==p.generation || !(now>=g.issued*1000 && now<g.until*1000) ||
+        g.until-g.issued>7200 || a.hash(r.proof)!==g.digest || peer()!==k)
+      throw Error("Permesso");
+    if (p.alertSync) return settingsState();
+    if (n.events.pending() || n.samples.pending() || n.state.queue.length) throw Error("Consegna");
+    // Install only the empty, approved assignment. No rules, owner session,
+    // administrative capabilities or supplied policy can be injected here.
+    var next=JSON.parse(JSON.stringify(p));
+    next.alertSync=true;
+    next.revision++;
+    n.installPolicy(next,true);
+    return settingsState();
+  }
   function handle(req) {
     // Espruino does not implement bounded regex repetitions such as {1,40}.
     if (!req || typeof req.id !== "string" || req.id.length < 1 || req.id.length > 40 || !/^[a-z0-9_-]+$/i.test(req.id)) { diagnostics.invalidIds++; return; }
@@ -163,11 +193,17 @@ exports.create = function(env) {
     if (req.op === "link_security") {
       var security = {encrypted: !!env.encrypted()};
       if (env.assignedPeer) security.assignmentSettings=2;
+      if (env.alertInstallation) security.phoneAlertLink=1;
       if (typeof env.bonded === "function" && typeof env.node.bindAppOwner === "function")
         security.assignedCollection = true;
       answer(req.id, security); return;
     }
     if (!env.encrypted()) { answer(req.id, null, "Collegamento cifrato richiesto"); return; }
+    if (req.op==="pair_phone") {
+      try { answer(req.id,pairPhone(req)); }
+      catch (_) { answer(req.id,null,"Collegamento avvisi non autorizzato o non disponibile"); }
+      return;
+    }
     // This grants only harmless display settings after local physical consent.
     // No server token is interpreted or claimed to be verified by the watch.
     if(req.op==="authorize_display") {

@@ -39,7 +39,7 @@ function validateDependencies(code, installedNames) {
     if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'require') {
       const dependency = node.arguments.length === 1 && node.arguments[0].value;
       if (typeof dependency !== 'string') throw Error('Dynamic dependency not allowed');
-      if (dependency !== 'Storage' && !installedNames.has(dependency)) throw Error('Missing dependency '+dependency);
+      if (dependency !== 'Storage' && dependency !== 'crypto' && !installedNames.has(dependency)) throw Error('Missing dependency '+dependency);
     }
     for (const value of Object.values(node)) {
       if (Array.isArray(value)) value.forEach(walk);

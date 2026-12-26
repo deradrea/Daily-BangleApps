@@ -147,6 +147,27 @@
     },
     clock: {now: Date.now, setTimeout: setTimeout, clearTimeout: clearTimeout},
     trustedRenewal: trustedRenewal,
+    // Load only on an explicit phone enrollment. A normal collector, a
+    // pending installation and a rollback cannot certify an alert grant.
+    alertInstallation: function() {
+      if (global.VeraMaintenance || global.VeraIsolatedMaintenance) return;
+      var crypto=require("crypto"), a;
+      function hash(raw) {
+        var out="",d=new Uint8Array(crypto.SHA256(raw));
+        for (var i=0;i<d.length;i++) out+=("0"+d[i].toString(16)).slice(-2);
+        return out;
+      }
+      for (var i=0;i<2;i++) {
+        var raw=storage.read("veram.state"+i);
+        if (raw===undefined) continue;
+        var x=JSON.parse(raw);
+        if (hash(x.body)!==x.hash) return;
+        var state=JSON.parse(x.body);
+        if (!a || a.generation<state.generation) a=state;
+      }
+      if (a && a.phase==="complete" && !a.transaction)
+        return {binding:a.operationBinding,hash:hash};
+    },
     assignedPeer: function() {
       var s = NRF.getSecurityStatus();
       if (s.encrypted && s.bonded && s.connected_addr && NRF.resolveAddress)

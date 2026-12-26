@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "repository": "Daily_BangleApps",
+  "directory": "apps/veranode",
+  "version": "0.2.0",
+  "builderSha256": "a6bb823b543943b2ba659e52f95f04f2d2c980d79d0c91816908a07b0ffe9b0f",
+  "licenseSha256": "2c22a1e325e926a0c761b3aef9f647f256836d03ba9ee0b992c424ce6bf268e0",
+  "files": {
+    "metadata.json": "142fa804b6458e191c1eb5f085bff3aaafba309496800d319b2c71c2ed9afa24",
+    "clock.js": "263706c0d523ceba6ca3da64e55658f7b02409a0e74af7f9ef406c12588dc540",
+    "app.js": "79cc9206ceb1026612f904bcf246dc689ffb319c75d53b606a70993cf7f45531",
+    "boot.js": "31f2e67700c4fd83680281b2cebe718aa81ae5b9fdf109fa4ca318141fd35849",
+    "core.js": "033e73a00119cea2811ad5b786b01196f6fa33962e3c4c6efa5a1f83f963723d",
+    "runtime.js": "9aa0ae4a81393130c4e3af9e429f72a23e00eac2603b211545802817f8a48e12",
+    "wire.js": "929ee43572dd2f4a2a468b8b5032770a1ccd0e7885b8ade7ab40651fce9e79c6",
+    "app-icon.js": "0712f95671131209669f4257916b131d918b3083c4d1053dbe9107f3daaec959"
+  }
+}
